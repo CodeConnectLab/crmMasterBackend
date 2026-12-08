@@ -172,9 +172,24 @@ async function fetchLeadsDocumentForExport(user) {
 }
 
 const NotificationModel = require('../notificationSetting/notificationSetting.model');
-////////  lead Save 
+
+/** Start of today in IST (UTC+05:30), returned as a Date in UTC. */
+function startOfTodayIST() {
+    const now = new Date();
+    // IST offset: +5:30 = 330 min
+    const istMs = now.getTime() + (330 * 60 * 1000);
+    const istDate = new Date(istMs);
+    istDate.setUTCHours(0, 0, 0, 0);
+    return new Date(istDate.getTime() - (330 * 60 * 1000));
+}
+
+////////  lead Save
 exports.createLeadByCompany = async (res,data, user) => {
     try {
+        // Block past follow-up dates on new leads
+        if (data.followUpDate && new Date(data.followUpDate) < startOfTodayIST()) {
+            return res.status(400).json({ message: 'Follow-up date cannot be in the past.' });
+        }
         if (data.contactNumber) {
             const bloomFilterManager = LeadBloomFilterManager.getInstance();
             const mightExist = await bloomFilterManager.mightHaveDuplicate(
@@ -1067,6 +1082,18 @@ exports.getLeadUpdate = async (id, data, user) => {
             };
         }
 
+        // Block past follow-up dates, but only when the date is actually being changed.
+        // If the client re-sends the existing (overdue) date unchanged, allow it so old
+        // mobile APKs can still update status on overdue leads.
+        if (data.followUpDate) {
+            const newFup = new Date(data.followUpDate);
+            const oldFup = existingLead.followUpDate ? new Date(existingLead.followUpDate) : null;
+            const dateChanged = !oldFup || Math.abs(newFup.getTime() - oldFup.getTime()) > 60000; // >1 min diff
+            if (dateChanged && newFup < startOfTodayIST()) {
+                throw { code: 400, message: 'Follow-up date cannot be in the past.' };
+            }
+        }
+
         // Check for contact number uniqueness if it's being updated
         if (data.contactNumber && data.contactNumber !== existingLead.contactNumber) {
             const bloomFilterManager = LeadBloomFilterManager.getInstance();
@@ -1314,29 +1341,64 @@ exports.getLeadDetails=async (leadId,{},user)=>{
 };
 
 
-//////////  lead bulk update 
+//////////  lead bulk update
 exports.bulkUpdateLeads = async (data, user) => {
     try {
         const { leadIds, assignedAgent, leadStatus } = data;
+
+        // Role check: only Super Admin and Team Leader can bulk update
+        if (user.role === userRoles.USER) {
+            throw { code: 403, message: 'Only Admin or Team Leader can bulk update leads.' };
+        }
+
+        // Build the query — scope by role so TL can only update own team's leads
+        const query = { _id: { $in: leadIds.map(id => new Types.ObjectId(id)) } };
+        await scopeLeadQueryToUserRole(query, user.role, user.companyId, user._id);
+
+        // If TL is assigning an agent, make sure it's their team member
+        if (assignedAgent && user.role === userRoles.TEAM_ADMIN) {
+            const teamIds = await User.distinct('_id', { assignedTL: user._id });
+            const allowed = new Set([
+                user._id.toString(),
+                ...teamIds.map(id => id.toString())
+            ]);
+            if (!allowed.has(assignedAgent.toString())) {
+                throw { code: 403, message: 'You can only assign leads to your team members.' };
+            }
+        }
+
+        // Read current state of matching leads BEFORE update (for history)
+        const matchingLeads = await Lead.find(query).select('_id leadStatus assignedAgent').lean();
+
         // Build update object
         const updateData = {};
         if (assignedAgent) updateData.assignedAgent = new Types.ObjectId(assignedAgent);
         if (leadStatus) updateData.leadStatus = new Types.ObjectId(leadStatus);
-        // Assigning an agent or status counts as the lead being worked, so mark it
-        // updated — this moves it off the Outsourced/Imported "untouched" lists.
         if (assignedAgent || leadStatus) updateData.leadUpdated = true;
 
         // Update multiple documents
-        const result = await Lead.updateMany(
-            { 
-                _id: { $in: leadIds.map(id => new Types.ObjectId(id)) },
-                companyId: user.companyId // Security check
-            },
-            { $set: updateData },
-            { new: true }
-        );
+        const result = await Lead.updateMany(query, { $set: updateData }, { new: true });
 
-        return { 
+        // Write LeadHistory for each affected lead
+        if (matchingLeads.length > 0 && (assignedAgent || leadStatus)) {
+            const historyEntries = matchingLeads.map(lead => ({
+                leadId: lead._id,
+                commentedBy: user._id,
+                companyId: user.companyId,
+                status: leadStatus ? new Types.ObjectId(leadStatus) : lead.leadStatus,
+                comment: `Bulk update${leadStatus ? ': status changed' : ''}${assignedAgent ? ': agent reassigned' : ''}`,
+                isEngagement: false,
+                source: data.source || 'API',
+                date: new Date(),
+            }));
+            try {
+                await LeadHistory.insertMany(historyEntries, { ordered: false });
+            } catch (histErr) {
+                console.error('Bulk history insert error (non-fatal):', histErr.message);
+            }
+        }
+
+        return {
             modifiedCount: result.modifiedCount,
             message: `Successfully updated ${result.modifiedCount} leads`
         };
@@ -1353,11 +1415,17 @@ exports.bulkDeleteLeads = async (data, user) => {
     try {
         const { leadIds } = data;
 
+        // Role check: only Super Admin and Team Leader can bulk delete
+        if (user.role === userRoles.USER) {
+            throw { code: 403, message: 'Only Admin or Team Leader can bulk delete leads.' };
+        }
+
+        // Scope by role so TL can only delete own team's leads
+        const query = { _id: { $in: leadIds.map(id => new Types.ObjectId(id)) } };
+        await scopeLeadQueryToUserRole(query, user.role, user.companyId, user._id);
+
         // Delete multiple documents
-        const result = await Lead.deleteMany({
-            _id: { $in: leadIds.map(id =>new Types.ObjectId(id)) },
-            companyId: user.companyId // Security check: only delete leads from user's company
-        });
+        const result = await Lead.deleteMany(query);
 
         return {
             deletedCount: result.deletedCount,
