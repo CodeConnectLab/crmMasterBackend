@@ -130,20 +130,20 @@ exports.getAllNewLeadsByCompany = (req, res) =>
   exports.getLeadUpdate = (req, res) => {
       return service.getLeadUpdate(req.params.id,req.body,req.user)
        .then((result)=>responseHandler.success(res, result,"Lead update successfully!", 200))
-       .catch((error) => responseHandler.error(res, error, error.message, 500));
+       .catch((error) => responseHandler.error(res, error, error.message, error.code || 500));
   }
 
-  /////////  bulk update lead 
+  /////////  bulk update lead
 exports.bulkUpdateLeads = (req, res) => {
   return service.bulkUpdateLeads(req.body, req.user)
       .then((result) => responseHandler.success(res, result, "Lead update successfully!", 200))
-      .catch((error) => responseHandler.error(res, error, error.message, 500));
+      .catch((error) => responseHandler.error(res, error, error.message, error.code || 500));
 };
 
 exports.bulkDeleteLeads = (req, res) => {
   return service.bulkDeleteLeads(req.body, req.user)
       .then((result) => responseHandler.success(res, result, "Leads deleted successfully!", 200))
-      .catch((error) => responseHandler.error(res, error, error.message, 500));
+      .catch((error) => responseHandler.error(res, error, error.message, error.code || 500));
 };
 
   ///////  get lead details

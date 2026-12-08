@@ -11,7 +11,7 @@ exports.saveCallHistory = (req, res, next) => {
 exports.callReport=(req,res,next)=>{
     return service.callReport(req.body, req.user)
     .then(result => responseHandler.success(res, result, "Call report get successfully!", 200))
-    .catch(error => responseHandler.error(res, error, error.message, 500));
+    .catch(error => responseHandler.error(res, error, error.message, error.code || 500));
 }
 
 exports.productSaleReport=(req, res, next)=>{
@@ -24,5 +24,5 @@ exports.getCallList = (req, res, next) => {
     const { page, limit, search } = req.query;
     return service.getCallList(req.body, { page, limit, search }, req.user)
       .then(result => responseHandler.success(res, result, "Call list retrieved successfully", 200))
-      .catch(error => responseHandler.error(res, error, error.message, 500));
+      .catch(error => responseHandler.error(res, error, error.message, error.code || 500));
   };

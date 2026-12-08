@@ -118,11 +118,15 @@ exports.findOpenTouchForEngagement = async (
   const since = new Date(Date.now() - windowMs);
 
   // Prefer explicit nonce match (mobile flow passes it through QuickUpdate).
+  // Also enforce lead + window check to close the loophole where any old nonce
+  // from a different lead could match.
   if (clientNonce) {
     const byNonce = await LeadTouch.findOne({
       companyId,
       userId,
       clientNonce,
+      leadId,
+      serverTs: { $gte: since },
     });
     if (byNonce) return byNonce;
   }
@@ -193,7 +197,17 @@ exports.getEngagementPerDay = async (params, user) => {
   }
 
   const LeadHistory = require('../lead/leadHistory.model');
+  const callHistoryModel = require('../callHistory/callHistory.model');
+  const LeadModel = require('../lead/lead.model');
 
+  /** Strip non-digits and return last 10 digits for phone matching. */
+  function last10(num) {
+    if (!num) return '';
+    const digits = String(num).replace(/\D/g, '');
+    return digits.length >= 10 ? digits.slice(-10) : digits;
+  }
+
+  // Step 1: get engaged LeadHistory rows with their touches
   const rows = await LeadHistory.aggregate([
     {
       $match: {
@@ -215,58 +229,125 @@ exports.getEngagementPerDay = async (params, user) => {
       $project: {
         commentedBy: 1,
         leadId: 1,
+        date: 1,
         day: {
           $dateToString: { format: '%Y-%m-%d', date: '$date', timezone: 'UTC' },
         },
         channel: {
           $ifNull: [{ $arrayElemAt: ['$touch.channel', 0] }, 'OTHER'],
         },
+        touchServerTs: { $arrayElemAt: ['$touch.serverTs', 0] },
         source: 1,
         hasTouch: { $gt: [{ $size: '$touch' }, 0] },
       },
     },
-    {
-      $group: {
-        _id: { userId: '$commentedBy', day: '$day' },
-        engaged: { $sum: 1 },
-        verified: { $sum: { $cond: ['$hasTouch', 1, 0] } },
-        uniqueLeads: { $addToSet: '$leadId' },
-        byChannel: {
-          $push: '$channel',
-        },
-      },
-    },
-    {
-      $lookup: {
-        from: 'users',
-        localField: '_id.userId',
-        foreignField: '_id',
-        as: 'user',
-      },
-    },
-    { $unwind: { path: '$user', preserveNullAndEmptyArrays: true } },
-    {
-      $project: {
-        _id: 0,
-        userId: '$_id.userId',
-        userName: '$user.name',
-        day: '$_id.day',
-        engaged: 1,
-        verified: 1,
-        lowConfidence: { $subtract: ['$engaged', '$verified'] },
-        uniqueLeads: { $size: '$uniqueLeads' },
-        byChannel: 1,
-      },
-    },
-    { $sort: { day: -1, engaged: -1 } },
   ]);
 
-  // Fold the per-row channel arrays into counted maps for the client.
-  return rows.map((r) => {
-    const counts = r.byChannel.reduce((acc, ch) => {
-      acc[ch] = (acc[ch] || 0) + 1;
-      return acc;
-    }, {});
-    return { ...r, byChannel: counts };
+  // Step 2: collect unique userIds and leadIds from rows for call-log cross-check
+  const userIdSet = new Set();
+  const leadIdSet = new Set();
+  rows.forEach(r => {
+    userIdSet.add(r.commentedBy.toString());
+    leadIdSet.add(r.leadId.toString());
   });
+
+  // Step 3: fetch lead contactNumbers for matching
+  const leads = await LeadModel.find({
+    _id: { $in: Array.from(leadIdSet).map(id => new Types.ObjectId(id)) },
+  }).select('_id contactNumber').lean();
+  const leadPhoneMap = {}; // leadId -> last10 digits
+  leads.forEach(l => { leadPhoneMap[l._id.toString()] = last10(l.contactNumber); });
+
+  // Step 4: fetch call history for the date range + relevant users (single query)
+  const callLogs = await callHistoryModel.find({
+    companyId: companyOid,
+    userId: { $in: Array.from(userIdSet).map(id => new Types.ObjectId(id)) },
+    timestamp: { $gte: new Date(start.getTime() - 10 * 60000), $lte: new Date(end.getTime() + 10 * 60000) },
+    duration: { $gt: 0 },
+  }).select('userId phoneNumber timestamp duration').lean();
+
+  // Index call logs by (userId, last10phone) for quick lookup
+  const callIndex = {}; // `${userId}_${last10phone}` -> [timestamps]
+  callLogs.forEach(c => {
+    const key = `${c.userId.toString()}_${last10(c.phoneNumber)}`;
+    if (!callIndex[key]) callIndex[key] = [];
+    callIndex[key].push(c.timestamp.getTime());
+  });
+
+  // Step 5: classify each row
+  // CALL tap + real call in log => verified
+  // WhatsApp/Email/SMS tap + comment => tapOnly
+  // Everything else => lowConfidence
+  const classified = rows.map(r => {
+    const leadPhone = leadPhoneMap[r.leadId.toString()] || '';
+    let grade = 'lowConfidence';
+
+    if (r.hasTouch && r.channel === 'CALL' && leadPhone) {
+      // Check call log: call within touchTime-2min to commentTime+10min
+      const touchTs = r.touchServerTs ? new Date(r.touchServerTs).getTime() : 0;
+      const commentTs = r.date.getTime();
+      const windowStart = touchTs ? touchTs - 2 * 60000 : commentTs - 32 * 60000;
+      const windowEnd = commentTs + 10 * 60000;
+      const key = `${r.commentedBy.toString()}_${leadPhone}`;
+      const calls = callIndex[key] || [];
+      if (calls.some(ts => ts >= windowStart && ts <= windowEnd)) {
+        grade = 'verified';
+      }
+    } else if (r.hasTouch && ['WHATSAPP', 'EMAIL', 'SMS'].includes(r.channel)) {
+      grade = 'tapOnly';
+    }
+
+    return { ...r, grade };
+  });
+
+  // Step 6: group by user+day (same as before but with new buckets)
+  const grouped = {};
+  classified.forEach(r => {
+    const gKey = `${r.commentedBy.toString()}_${r.day}`;
+    if (!grouped[gKey]) {
+      grouped[gKey] = {
+        userId: r.commentedBy,
+        day: r.day,
+        engaged: 0, verified: 0, tapOnly: 0, lowConfidence: 0,
+        uniqueLeads: new Set(),
+        byChannel: [],
+      };
+    }
+    const g = grouped[gKey];
+    g.engaged++;
+    if (r.grade === 'verified') g.verified++;
+    else if (r.grade === 'tapOnly') g.tapOnly++;
+    else g.lowConfidence++;
+    g.uniqueLeads.add(r.leadId.toString());
+    g.byChannel.push(r.channel);
+  });
+
+  // Step 7: resolve user names
+  const allUserIds = Array.from(userIdSet).map(id => new Types.ObjectId(id));
+  const users = await User.find({ _id: { $in: allUserIds } }).select('_id name').lean();
+  const userNameMap = {};
+  users.forEach(u => { userNameMap[u._id.toString()] = u.name; });
+
+  // Step 8: format output (backwards compatible: verified + lowConfidence still present)
+  const result = Object.values(grouped)
+    .map(g => {
+      const counts = g.byChannel.reduce((acc, ch) => {
+        acc[ch] = (acc[ch] || 0) + 1;
+        return acc;
+      }, {});
+      return {
+        userId: g.userId,
+        userName: userNameMap[g.userId.toString()] || 'Unknown',
+        day: g.day,
+        engaged: g.engaged,
+        verified: g.verified,
+        tapOnly: g.tapOnly,
+        lowConfidence: g.lowConfidence,
+        uniqueLeads: g.uniqueLeads.size,
+        byChannel: counts,
+      };
+    })
+    .sort((a, b) => b.day.localeCompare(a.day) || b.engaged - a.engaged);
+
+  return result;
 };

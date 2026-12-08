@@ -6,10 +6,40 @@ const UserModel = require('../user/user.model');
 const LeadModel=require('../lead/lead.model');
 const LeadStatusModel=require('../leadStatus/leadStatus.model');
 const userRoles = require('../../config/constants/userRoles')
+const { callHistoryItemSchema } = require('./callHistory.validation');
+
+/**
+ * Check if `user` is allowed to view call data for `targetUserId`.
+ * Super Admin: any user in company. Team Leader: self + team. Employee: self only.
+ * Throws {code, message} on denial.
+ */
+async function assertCanViewUser(user, targetUserId) {
+    if (!targetUserId || targetUserId.toString() === user._id.toString()) return; // own data
+    if (user.role === userRoles.SUPER_ADMIN) return;
+    if (user.role === userRoles.TEAM_ADMIN) {
+        const teamIds = await UserModel.distinct('_id', { assignedTL: user._id });
+        const allowed = new Set(teamIds.map(id => id.toString()));
+        if (allowed.has(targetUserId.toString())) return;
+    }
+    throw { code: 403, message: 'You can only view your own call data.' };
+}
+
 exports.saveCallHistory = async (data, user) => {
     try {
+        // Per-item validation: skip bad rows instead of rejecting the whole batch.
+        const validCalls = [];
+        let skippedCount = 0;
+        for (const call of data) {
+            const { error: valErr, value } = callHistoryItemSchema.validate(call, { convert: true });
+            if (valErr) {
+                skippedCount++;
+                continue;
+            }
+            validCalls.push(value);
+        }
+
         const callRecords = await Promise.all(
-            data.map(async (call) => {
+            validCalls.map(async (call) => {
                 // Check for existing call record
                 const existingCall = await callHistoryModel.findOne({
                     companyId: user.companyId,
@@ -42,7 +72,7 @@ exports.saveCallHistory = async (data, user) => {
 
         if (newRecords.length === 0) {
             console.log("No new calls to save")
-            return { message: 'No new calls to save', savedCount: 0 };
+            return { message: 'No new calls to save', savedCount: 0, skippedCount };
         }
 
         const savedCalls = await callHistoryModel.insertMany(newRecords, { ordered: false });
@@ -50,6 +80,7 @@ exports.saveCallHistory = async (data, user) => {
         return {
             message: `Successfully saved ${savedCalls.length} call records`,
             savedCount: savedCalls.length,
+            skippedCount,
             savedCalls
         };
 
@@ -76,6 +107,8 @@ const formatDuration = (seconds) => {
 exports.callReport = async (data, user) => {
     try {
         const { userId, startDate, endDate } = data;
+        // Role check: employees can only see their own data
+        if (userId) await assertCanViewUser(user, userId);
         /////// first call report get function
         if (userId) {
             let getcallreport1 = await getcallreport(userId, startDate, endDate, user);
@@ -301,15 +334,20 @@ if (user.role !== userRoles.SUPER_ADMIN) {
 //////////////  get call list 
 exports.getCallList = async ({ startDate, endDate, userId }, { page = 1, limit = 10, search }, user) => {
     try {
+      // Role check: employees can only see their own data
+      await assertCanViewUser(user, userId);
+      // For employees without explicit userId, default to self
+      const effectiveUserId = userId || (user.role === userRoles.USER ? user._id : null);
+
       // Build base query
       const query = {
         companyId: user.companyId
       };
-  
+
       // Add userId filter if provided or if user is not admin
-      if (userId) {
-        query.userId = userId;
-      } 
+      if (effectiveUserId) {
+        query.userId = effectiveUserId;
+      }
    
 
        // Convert start date to beginning of day (00:00:00)
