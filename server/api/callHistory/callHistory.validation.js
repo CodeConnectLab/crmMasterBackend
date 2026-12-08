@@ -71,36 +71,38 @@
 
 const Joi = require('joi');
 
-const callHistorySchema = Joi.object({
+// Schema aligned with what the mobile app actually sends.
+// Extra keys (simSlot, etc.) are allowed so old + new APKs both pass.
+const VALID_CALL_TYPES = ['INCOMING', 'OUTGOING', 'MISSED', 'REJECTED', 'UNKNOWN'];
+
+const callHistoryItemSchema = Joi.object({
   type: Joi.string()
+    .valid(...VALID_CALL_TYPES)
     .required()
     .messages({
-      'string.base': 'type must be a string',
-      'string.empty': 'Type cannot be empty',
+      'any.only': 'type must be one of: ' + VALID_CALL_TYPES.join(', '),
       'any.required': 'Type is required'
     }),
 
   rawType: Joi.number()
-    .required()
+    .optional()
     .messages({
-      'number.base': 'rawType must be a number',
-      'any.required': 'Raw type is required'
+      'number.base': 'rawType must be a number'
     }),
 
   name: Joi.string()
-    .allow('')
+    .allow('', null)
     .optional()
     .messages({
       'string.base': 'name must be a string'
     }),
 
   duration: Joi.number()
-    .required()
     .min(0)
+    .default(0)
     .messages({
       'number.base': 'Duration must be a number',
-      'number.min': 'Duration cannot be negative',
-      'any.required': 'Duration is required'
+      'number.min': 'Duration cannot be negative'
     }),
 
   dateTime: Joi.string()
@@ -111,29 +113,29 @@ const callHistorySchema = Joi.object({
       'any.required': 'DateTime is required'
     }),
 
-  timestamp: Joi.string()
+  // Mobile sends epoch-ms as a string, but accept number too.
+  timestamp: Joi.alternatives()
+    .try(Joi.string().min(1), Joi.number())
     .required()
     .messages({
-      'string.base': 'timestamp must be a string',
-      'string.empty': 'Timestamp cannot be empty',
       'any.required': 'Timestamp is required'
     }),
 
   phoneNumber: Joi.string()
+    .allow('')
     .required()
     .messages({
       'string.base': 'phoneNumber must be a string',
-      'string.empty': 'Phone number cannot be empty',
       'any.required': 'Phone number is required'
     })
-});
+}).unknown(true); // allow extra keys like simSlot without breaking
 
-
+exports.callHistoryItemSchema = callHistoryItemSchema;
 
 exports.validateCallHistory = {
-  body: Joi.array().items(callHistorySchema).required().messages({
+  body: Joi.array().items(Joi.any()).required().min(1).messages({
     'array.base': 'Input must be an array',
-    'array.empty': 'Call history array cannot be empty'
+    'array.min': 'Call history array cannot be empty'
   })
 };
 

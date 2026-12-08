@@ -46,7 +46,7 @@ Call recording/telephony happens on the **companion mobile app**; this module
 
 | Method | Path | Controller | Purpose |
 |--------|------|------------|---------|
-| POST | `/api/v1/call-history` | — | Mobile app pushes call records (number, duration, type, timestamps, recording ref) |
+| POST | `/api/v1/call-history` | — | Mobile app pushes call records (number, duration, type, timestamps) |
 | POST | `/api/v1/call-report` | — | Employee/call-activity summary report |
 | POST | `/api/v1/product-sale-report` | — | Product-sale report (revenue by product/service + summary ratio) |
 | POST | `/api/v1/getCallList` | — | Detailed, filterable call list |
