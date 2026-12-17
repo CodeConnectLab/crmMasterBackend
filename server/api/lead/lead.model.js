@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { last10 } = require('../../utility/phone');
 
 const leadSchema = new mongoose.Schema({
   companyId: {
@@ -148,6 +149,16 @@ const leadSchema = new mongoose.Schema({
   alternatePhone: {
     type: String
   },
+  // Normalized (last-10-digit) copies of the phone fields, maintained by the
+  // hooks below. Used to link mobile call logs to leads regardless of
+  // '+91' / '0' prefixes or separators. Backfill for old rows:
+  // server/scripts/backfill-phone-norm.js
+  contactNumberNorm: {
+    type: String
+  },
+  alternatePhoneNorm: {
+    type: String
+  },
   leadCost: {
     type: Number,
     default: 0,
@@ -221,6 +232,9 @@ leadSchema.index({ contactNumber: 1 });
 // (companyId + contactNumber, most-recent first). Non-unique on purpose:
 // genuine re-inquiries after the dedup window are allowed as new leads.
 leadSchema.index({ companyId: 1, contactNumber: 1, createdAt: -1 });
+// Call-log → lead linking lookups (normalized numbers, per company).
+leadSchema.index({ companyId: 1, contactNumberNorm: 1 });
+leadSchema.index({ companyId: 1, alternatePhoneNorm: 1 });
 leadSchema.index({ assignedAgent: 1 });
 leadSchema.index({ leadStatus: 1 });
 leadSchema.index({ leadSource: 1 });
@@ -251,6 +265,40 @@ leadSchema.pre(/^find/, function(next) {
   next();
 });
 */
+
+// Keep the normalized phone fields in sync on every write path used by the
+// codebase: save/create (manual + webhook + Facebook), insertMany (bulk import)
+// and findOneAndUpdate (lead update).
+function normalizedPhonesOf(doc) {
+  return {
+    contactNumberNorm: last10(doc.contactNumber),
+    alternatePhoneNorm: last10(doc.alternatePhone)
+  };
+}
+
+leadSchema.pre('save', function (next) {
+  Object.assign(this, normalizedPhonesOf(this));
+  next();
+});
+
+leadSchema.pre('insertMany', function (next, docs) {
+  if (Array.isArray(docs)) {
+    docs.forEach((doc) => Object.assign(doc, normalizedPhonesOf(doc)));
+  }
+  next();
+});
+
+leadSchema.pre('findOneAndUpdate', function (next) {
+  const update = this.getUpdate() || {};
+  const set = update.$set || update;
+  if (Object.prototype.hasOwnProperty.call(set, 'contactNumber')) {
+    this.set({ contactNumberNorm: last10(set.contactNumber) });
+  }
+  if (Object.prototype.hasOwnProperty.call(set, 'alternatePhone')) {
+    this.set({ alternatePhoneNorm: last10(set.alternatePhone) });
+  }
+  next();
+});
 
 // Check if model exists before creating a new one
 const Lead = mongoose.models.Lead || mongoose.model('Lead', leadSchema);

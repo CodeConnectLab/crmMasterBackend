@@ -183,6 +183,12 @@ All endpoints are prefixed with `/api`; most add `/v1`. Grouped by resource.
 | POST | `/api/v1/call-report` | Employee/call summary report (→ `call-report`) |
 | POST | `/api/v1/product-sale-report` | Product-sale report (→ `product-sale-report`) |
 | POST | `/api/v1/getCallList` | Detailed call list (→ `getCallList`) |
+| PUT | `/api/v1/sim-config` | Save caller's own SIM work/personal config (from mobile app) |
+| GET | `/api/v1/sim-config` | Read SIM config (own; `?userId=` for Admin/TL) |
+| POST | `/api/v1/call-history/recording` | Attach a call recording (mobile app, multipart → S3) |
+| GET | `/api/v1/call-history/:id/recording-url` | Signed playback URL (Super Admin / TL own team only) |
+| GET | `/api/v1/lead/:id/calls` | Calls linked to a lead (role-scoped) |
+| GET | `/api/v1/reports/missed-calls` | Missed / never-attended report (role-scoped) |
 
 ### Notifications — [details](module-integrations-and-notifications.md)
 | Method | Path | Purpose |

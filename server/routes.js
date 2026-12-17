@@ -10,6 +10,7 @@ module.exports = function (app) {
   app.use('/api', require('./api/user/user.route'));
   app.use("/api", require("./api/auth/auth.route"));
   app.use("/api", require("./api/callHistory/callHistory.route"));
+  app.use("/api", require("./api/simConfig/simConfig.route"));
   app.use("/api", require("./api/productService/productService.route"));
   app.use("/api", require("./api/leadSources/leadSources.route"));
   app.use("/api", require("./api/lostReason/lostReason.route"));

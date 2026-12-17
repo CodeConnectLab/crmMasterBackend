@@ -68,6 +68,11 @@ const companySchema = new Schema({
     fiscalYearStart: {
       type: String,
       default: '01-01'
+    },
+    /** Daily call-report email to the company's Super Admins (opt-out). */
+    dailyCallEmail: {
+      type: Boolean,
+      default: true
     }
   },
   subscription: {
@@ -99,6 +104,16 @@ const companySchema = new Schema({
       type: String,
       enum: ['active', 'trial', 'expired'],
       default: 'trial'
+    },
+    /**
+     * How many months of call recordings to keep for this company.
+     * The daily purge deletes older recordings from S3 (rows stay until the
+     * call-history retention window ends). Plan-driven: 3 free / 6 / 12 paid.
+     */
+    recordingRetentionMonths: {
+      type: Number,
+      default: 3,
+      min: [1, 'recordingRetentionMonths must be at least 1']
     },
     features: [{
       type: String

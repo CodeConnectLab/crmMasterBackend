@@ -127,8 +127,21 @@ const callHistoryItemSchema = Joi.object({
     .messages({
       'string.base': 'phoneNumber must be a string',
       'any.required': 'Phone number is required'
-    })
-}).unknown(true); // allow extra keys like simSlot without breaking
+    }),
+
+  // Phase 1 SIM fields — optional: old APKs don't send them.
+  simSlot: Joi.string().allow('', null).optional(),
+
+  simSubscriptionId: Joi.alternatives()
+    .try(Joi.string().allow('', null), Joi.number())
+    .optional(),
+
+  // PERSONAL/BLOCKED should never reach the server (the app filters them), but
+  // accept them in the schema so such items are discarded, not marked invalid.
+  simUsage: Joi.string()
+    .valid('WORK', 'BOTH', 'PERSONAL', 'BLOCKED')
+    .optional()
+}).unknown(true); // allow extra keys without breaking
 
 exports.callHistoryItemSchema = callHistoryItemSchema;
 
@@ -142,6 +155,18 @@ exports.validateCallHistory = {
 
 
 
+
+// Multipart body fields arrive as strings; Joi converts.
+exports.validateAttachRecording = {
+  body: Joi.object({
+    callHistoryId: Joi.string().trim().hex().length(24).required().messages({
+      'any.required': 'callHistoryId is required',
+      'string.hex': 'callHistoryId must be a valid id',
+      'string.length': 'callHistoryId must be a valid id'
+    }),
+    durationSec: Joi.number().min(0).optional()
+  }).unknown(true)
+};
 
 exports.validateGetCallList = {
   body: Joi.object({

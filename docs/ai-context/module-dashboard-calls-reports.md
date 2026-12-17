@@ -50,15 +50,28 @@ Call recording/telephony happens on the **companion mobile app**; this module
 | POST | `/api/v1/call-report` | — | Employee/call-activity summary report |
 | POST | `/api/v1/product-sale-report` | — | Product-sale report (revenue by product/service + summary ratio) |
 | POST | `/api/v1/getCallList` | — | Detailed, filterable call list |
+| PUT | `/api/v1/sim-config` | `simConfig/` | Mobile app saves the user's own SIM work/personal config |
+| GET | `/api/v1/sim-config` | `simConfig/` | Read SIM config (own; `?userId=` for Admin / TL own-team) |
 
-(These are `POST` because they take a criteria/date-range body.)
+(The reports are `POST` because they take a criteria/date-range body.)
 
 ### Data & retention
-- **`callHistory`** model stores per-call records, company-scoped, typically
-  linked to an agent (and often a lead/contact number).
+- **`callHistory`** model stores per-call records, company-scoped, linked to an
+  agent. Since Phase 1 each row may also carry `leadId` (matched at save time by
+  normalized number via `Lead.contactNumberNorm`/`alternatePhoneNorm` +
+  `utility/phone.js last10`), `simSlot` / `simSubscriptionId` / `simUsage`,
+  a `recording` subdoc (S3 key/url/status) and anti-fake `flags`
+  (`shortCall`, `repeatedCall`).
+- **BOTH-SIM privacy rule:** items sent with `simUsage: 'BOTH'` are stored only
+  when they match a lead; PERSONAL/BLOCKED items are never stored.
+- **`simConfig`** model (`server/api/simConfig/`): one doc per user with
+  `sims[{subscriptionId, usage}]` + an audit trail of usage changes.
 - **Retention cron:** `purgeOldCallHistory.js` runs daily (started at boot in
-  `app.js`) and deletes call history **older than 60 days**. Be aware this is
-  destructive and automatic.
+  `app.js`): recordings older than each company's
+  `subscription.recordingRetentionMonths` (default 3) are deleted from S3 first;
+  rows without an active recording are deleted after
+  `CALL_HISTORY_RETENTION_DAYS` (default 90). Rows still holding a recording
+  survive until the recording is purged. Destructive and automatic.
 
 ---
 

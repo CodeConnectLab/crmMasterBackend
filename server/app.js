@@ -15,6 +15,10 @@ const { initializeNotificationScheduler, refreshSchedules } = require('./api/not
 /////////// purge old call history (>60 days) daily
 const { initCallHistoryPurgeCron } = require('./api/callHistory/purgeOldCallHistory');
 initCallHistoryPurgeCron();
+
+/////////// daily call report email to company owners (08:00 IST)
+const { initDailyCallReportCron } = require('./api/callHistory/dailyCallReport');
+initDailyCallReportCron();
 process.env.NODE_ENV = process.env.NODE_ENV ? process.env.NODE_ENV : 'development';
 
 const config = require('./config/environment');

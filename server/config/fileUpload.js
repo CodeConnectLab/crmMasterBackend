@@ -43,6 +43,54 @@ const upload = multer({
   }
 });
 
+// ---- Call-recording audio upload (memory storage; buffer goes straight to S3) ----
+const AUDIO_MIME_TYPES = [
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/aac',
+  'audio/amr',
+  'audio/3gpp',
+  'audio/ogg',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/m4a',
+  'audio/x-m4a'
+];
+
+const audioUpload = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: (req, file, cb) => {
+    if (AUDIO_MIME_TYPES.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Invalid file type. Only audio files are allowed.'));
+    }
+  },
+  limits: {
+    fileSize: 25 * 1024 * 1024 // 25MB
+  }
+});
+
+// Middleware for call-recording uploads (field name: 'file').
+const handleAudioUpload = (req, res, next) => {
+  audioUpload.single('file')(req, res, function (err) {
+    if (err instanceof multer.MulterError) {
+      return res.status(400).json({
+        success: false,
+        message: 'File upload error',
+        error: err.message
+      });
+    } else if (err) {
+      return res.status(400).json({
+        success: false,
+        message: 'Error uploading file',
+        error: err.message
+      });
+    }
+    next();
+  });
+};
+
 // Middleware for handling file upload
 const handleFileUpload = async (req, res, next) => {
   try {
@@ -78,5 +126,6 @@ const handleFileUpload = async (req, res, next) => {
 };
 
 module.exports = {
-  handleFileUpload
+  handleFileUpload,
+  handleAudioUpload
 };
