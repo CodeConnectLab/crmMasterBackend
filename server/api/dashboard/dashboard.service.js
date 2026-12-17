@@ -762,6 +762,45 @@ const leadSourceMetricsss = async (start, end, user) => {
   }
 
  
+  /** "1h 5m" style label for a talk-time total in seconds. */
+  const formatTalkTime = (seconds) => {
+    const total = Number(seconds) || 0
+    const hours = Math.floor(total / 3600)
+    const minutes = Math.floor((total % 3600) / 60)
+    return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`
+  }
+
+  /**
+   * Call counts / connected / talk time per user in [start, end].
+   * One aggregation for all users; returns a Map keyed by userId string.
+   */
+  const getCallStatsByUser = async (start, end, companyId, userIds) => {
+    const statsByUser = new Map()
+    if (!userIds || userIds.length === 0) return statsByUser
+    const CallHistoryModel = require('../callHistory/callHistory.model')
+    const rows = await CallHistoryModel.aggregate([
+      {
+        $match: {
+          companyId,
+          userId: { $in: userIds },
+          timestamp: { $gte: start, $lte: end }
+        }
+      },
+      {
+        $group: {
+          _id: '$userId',
+          calls: { $sum: 1 },
+          connected: { $sum: { $cond: [{ $gt: ['$duration', 0] }, 1, 0] } },
+          talkTimeSec: { $sum: { $ifNull: ['$duration', 0] } }
+        }
+      }
+    ])
+    for (const row of rows) {
+      statsByUser.set(row._id.toString(), row)
+    }
+    return statsByUser
+  }
+
   const getEmployeePerformance = async (start, end, user) => {
     try {
       // Base query
@@ -928,6 +967,7 @@ const leadSourceMetricsss = async (start, end, user) => {
         {
           $project: {
             _id: 0,
+            userId: '$_id',
             agent: '$userInfo.name',
             // leadFirstName: { $arrayElemAt: ['$firstNames', 0] },
             //  leadLastName: { $arrayElemAt: ['$lastNames', 0] },
@@ -952,12 +992,30 @@ const leadSourceMetricsss = async (start, end, user) => {
         }
       ])
 
+      // Per-agent call stats for the same period (mobile app call sync).
+      const callStatsByUser = await getCallStatsByUser(
+        start,
+        end,
+        user.companyId,
+        performanceMetrics.map((metric) => metric.userId)
+      )
+
       // Format the revenue and conversion after aggregation
-      const formattedMetrics = performanceMetrics.map((metric) => ({
-        ...metric,
-        revenue: `${metric.totalRevenue}`,
-        conversion: `${metric.conversion}%`
-      }))
+      const formattedMetrics = performanceMetrics.map((metric) => {
+        const callStats = callStatsByUser.get(metric.userId?.toString()) || {
+          calls: 0,
+          connected: 0,
+          talkTimeSec: 0
+        }
+        return {
+          ...metric,
+          revenue: `${metric.totalRevenue}`,
+          conversion: `${metric.conversion}%`,
+          calls: callStats.calls,
+          connectedCalls: callStats.connected,
+          talkTime: formatTalkTime(callStats.talkTimeSec)
+        }
+      })
 
       return formattedMetrics
     } catch (error) {

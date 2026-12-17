@@ -30,4 +30,38 @@ const uploadToS3 = async (file, folder = 'geo-locations') => {
   }
 };
 
-module.exports = { uploadToS3 };
+/**
+ * Short-lived signed GET URL for a private object (recordings playback).
+ */
+const getPresignedUrl = (key, expirySec = 300) => {
+  return s3.getSignedUrl('getObject', {
+    Bucket: process.env.MY_BUCKET_NAME,
+    Key: key,
+    Expires: expirySec
+  });
+};
+
+/**
+ * Delete up to 1000 objects from S3 in one call (S3's per-request limit).
+ * Returns the keys S3 reported errors for (empty array = all deleted).
+ */
+const deleteFromS3 = async (keys) => {
+  if (!keys || keys.length === 0) return { errors: [] };
+  try {
+    const result = await s3
+      .deleteObjects({
+        Bucket: process.env.MY_BUCKET_NAME,
+        Delete: {
+          Objects: keys.slice(0, 1000).map((Key) => ({ Key })),
+          Quiet: true
+        }
+      })
+      .promise();
+    return { errors: result.Errors || [] };
+  } catch (error) {
+    console.error('S3 Delete Error:', error);
+    throw new Error('Failed to delete files from S3');
+  }
+};
+
+module.exports = { uploadToS3, deleteFromS3, getPresignedUrl };

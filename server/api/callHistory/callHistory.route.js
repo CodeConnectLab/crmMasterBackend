@@ -11,6 +11,7 @@ const express = require('express'),
   options = {
     wantResponse: true,
   };
+const { handleAudioUpload } = require('../../config/fileUpload');
 
 
 
@@ -24,7 +25,30 @@ router.post(usersVersion + "/call-history",
 
 
 
-///////// Call report 
+/////  Attach a call recording (mobile app, multipart field 'file')
+router.post(usersVersion + "/call-history/recording",
+  auth.isAuthenticated({}),
+  handleAudioUpload,
+  joiValidate(validationInputs.validateAttachRecording, options),
+  controller.attachRecording);
+
+/////  Short-lived playback URL (Super Admin / Team Leader own team only)
+router.get(usersVersion + "/call-history/:id/recording-url",
+  auth.isAuthenticated({}),
+  controller.getRecordingUrl);
+
+/////  Calls linked to a lead (lead-detail "Calls" section, role-scoped)
+router.get(usersVersion + "/lead/:id/calls",
+  auth.isAuthenticated({}),
+  controller.getLeadCalls);
+
+/////  Missed / never-attended report (role-scoped; ?startDate=&endDate=)
+router.get(usersVersion + "/reports/missed-calls",
+  auth.isAuthenticated({}),
+  controller.missedCallReport);
+
+
+///////// Call report
 router.post(usersVersion+ "/call-report",
    auth.isAuthenticated({
    }),

@@ -4,6 +4,7 @@ const LeadTouch = require('./leadTouch.model');
 const Lead = require('../lead/lead.model');
 const User = require('../user/user.model');
 const userRoles = require('../../config/constants/userRoles');
+const { last10 } = require('../../utility/phone');
 
 /**
  * Visibility check — an employee can only touch leads assigned to them; a TL
@@ -199,13 +200,6 @@ exports.getEngagementPerDay = async (params, user) => {
   const LeadHistory = require('../lead/leadHistory.model');
   const callHistoryModel = require('../callHistory/callHistory.model');
   const LeadModel = require('../lead/lead.model');
-
-  /** Strip non-digits and return last 10 digits for phone matching. */
-  function last10(num) {
-    if (!num) return '';
-    const digits = String(num).replace(/\D/g, '');
-    return digits.length >= 10 ? digits.slice(-10) : digits;
-  }
 
   // Step 1: get engaged LeadHistory rows with their touches
   const rows = await LeadHistory.aggregate([
