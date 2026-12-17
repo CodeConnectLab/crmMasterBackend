@@ -117,10 +117,18 @@ describe('missedCallReport', () => {
       timestamp: hoursAgo(2)
     });
 
+    // A rejected call too — counted separately from missed.
+    await seedCall(employee._id, {
+      callType: 'REJECTED',
+      phoneNumber: '4444444444',
+      duration: 0,
+      timestamp: hoursAgo(4)
+    });
+
     const result = await callHistoryService.missedCallReport({}, admin);
-    expect(result.summary).toEqual({ missed: 2, attended: 1, neverAttended: 1 });
-    expect(result.calls).toHaveLength(1);
-    expect(result.calls[0].phoneNumber).toBe('1111111111');
+    expect(result.summary).toEqual({ missed: 2, rejected: 1, attended: 1, neverAttended: 2 });
+    expect(result.calls).toHaveLength(2);
+    expect(result.calls.map((c) => c.phoneNumber).sort()).toEqual(['1111111111', '4444444444']);
   });
 
   test('employee sees only their own missed calls', async () => {
