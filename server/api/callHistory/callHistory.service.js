@@ -689,7 +689,7 @@ exports.missedCallReport = async ({ startDate, endDate }, user) => {
             .lean();
 
         if (missedCalls.length === 0) {
-            return { summary: { missed: 0, attended: 0, neverAttended: 0 }, calls: [] };
+            return { summary: { missed: 0, rejected: 0, attended: 0, neverAttended: 0 }, calls: [] };
         }
 
         // One query: later outgoing calls by these users to the missed numbers.
@@ -737,7 +737,10 @@ exports.missedCallReport = async ({ startDate, endDate }, user) => {
 
         return {
             summary: {
-                missed: missedCalls.length,
+                // Separate tiles: a REJECTED call (employee cut it) is a
+                // stronger signal than a MISSED one (didn't pick up).
+                missed: missedCalls.filter((c) => c.callType === 'MISSED').length,
+                rejected: missedCalls.filter((c) => c.callType === 'REJECTED').length,
                 attended,
                 neverAttended: neverAttended.length
             },
