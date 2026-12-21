@@ -8,6 +8,7 @@
   "contributors": [],
   "main": "server/app.js",
   "dependencies": {
+    "@sentry/node": "^11.28.0",
     "async": "^3.2.3",
     "aws-sdk": "^2.321.0",
     "axios": "^1.7.2",
