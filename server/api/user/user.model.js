@@ -87,6 +87,19 @@ const UserSchema = new Schema({
   isPrime: {
     type: Boolean,
     default: false
+  },
+  // Mobile-app telemetry, set by the app's heartbeat (PUT users/app-heartbeat).
+  // dialerPackage tells support whether recordings can auto-upload on this
+  // phone; firstSeenAt/lastSeenAt power "installed / active" in the web UI.
+  mobileApp: {
+    brand: { type: String },
+    model: { type: String },
+    osVersion: { type: String },
+    appVersion: { type: String },
+    dialerPackage: { type: String },
+    simCount: { type: Number },
+    firstSeenAt: { type: Date },
+    lastSeenAt: { type: Date }
   }
 });
 

@@ -37,6 +37,14 @@ router.get(usersVersion + "/users/profile",
   }),
   controller.userMe);
 
+/////  mobile app heartbeat (device info + installed/active tracking)
+router.put(
+  usersVersion + "/users/app-heartbeat",
+  joiValidate(validationInputs.appHeartbeat, options),
+  auth.isAuthenticated({}),
+  controller.appHeartbeat
+)
+
 /////  update me
 router.put(
   usersVersion + "/users/profile",
