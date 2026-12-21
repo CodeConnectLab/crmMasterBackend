@@ -251,6 +251,22 @@ exports.userMe = async (user) => {
   }
 }
 
+/** Mobile app check-in: device details + installed/active timestamps. */
+exports.appHeartbeat = async (data, user) => {
+  const now = new Date();
+  const set = { 'mobileApp.lastSeenAt': now };
+  ['brand', 'model', 'osVersion', 'appVersion', 'dialerPackage', 'simCount'].forEach((key) => {
+    if (data[key] !== undefined && data[key] !== null && data[key] !== '') {
+      set[`mobileApp.${key}`] = data[key];
+    }
+  });
+  if (!user.mobileApp || !user.mobileApp.firstSeenAt) {
+    set['mobileApp.firstSeenAt'] = now;
+  }
+  await UserModel.updateOne({ _id: user._id }, { $set: set });
+  return {};
+};
+
 exports.updateMe= async ({name,bio},user)=>{
    const data={name,bio}
    return UserModel.findByIdAndUpdate(user._id,{$set:data},{new:true,
@@ -559,6 +575,7 @@ exports.listUsers = async ({ }, user) => {
         isActive: 1,
         deleted: 1,
         createdAt: 1,
+        mobileApp: 1,
       }
     );
   }
@@ -580,6 +597,7 @@ exports.listUsers = async ({ }, user) => {
         isActive: 1,
         deleted: 1,
         createdAt: 1,
+        mobileApp: 1,
       }
     );
   }
@@ -605,6 +623,7 @@ exports.listUsers = async ({ }, user) => {
         isActive: 1,
         deleted: 1,
         createdAt: 1,
+        mobileApp: 1,
       }
     );
   }

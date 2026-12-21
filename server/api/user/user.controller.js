@@ -43,6 +43,12 @@ exports.userMe = (req, res, next) => {
         .catch(error => responseHandler.error(res, error, error.message, 500));
 }
 
+exports.appHeartbeat = (req, res, next) => {
+    return service.appHeartbeat(req.body, req.user)
+        .then(result => responseHandler.success(res, result, "Heartbeat recorded.", 200))
+        .catch(error => responseHandler.error(res, error, error.message, 500));
+}
+
 exports.updateMe = (req, res, next) => {
     return service.updateMe(req.body, req.user)
         .then(result => responseHandler.success(res, result, "User update successful!", 200))

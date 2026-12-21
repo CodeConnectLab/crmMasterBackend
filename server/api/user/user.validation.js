@@ -47,6 +47,17 @@ exports.createSupportUser = {
   })
 }
 
+exports.appHeartbeat = {
+  body: Joi.object({
+    brand: Joi.string().max(60).allow('', null).optional(),
+    model: Joi.string().max(120).allow('', null).optional(),
+    osVersion: Joi.string().max(40).allow('', null).optional(),
+    appVersion: Joi.string().max(40).allow('', null).optional(),
+    dialerPackage: Joi.string().max(200).allow('', null).optional(),
+    simCount: Joi.number().integer().min(0).max(4).optional()
+  })
+}
+
 exports.updateMe={
   body:Joi.object({
     name: Joi.string().min(2).max(50).optional(),
